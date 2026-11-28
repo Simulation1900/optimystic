@@ -80,7 +80,8 @@ export function normalizeMonth(raw: Partial<Month> | undefined, key: string): Mo
   const budget: Budget = {
     baseline: b.baseline === null || b.baseline === undefined ? 4537 : n(b.baseline),
     cards: (Array.isArray(b.cards) ? b.cards : []).map(c => ({ ...c, id: s(c.id), name: s(c.name), billName: s(c.billName), color: s(c.color),
-      closeDay: c.closeDay ? Number(c.closeDay) || null : null, dueDay: c.dueDay ? Number(c.dueDay) || null : null })),
+      closeDay: c.closeDay ? Number(c.closeDay) || null : null, dueDay: c.dueDay ? Number(c.dueDay) || null : null,
+      statementBalance: c.statementBalance === null || c.statementBalance === undefined || (c.statementBalance as unknown) === '' ? null : n(c.statementBalance) })),
     cats: (Array.isArray(b.cats) ? b.cats : []).map(c => ({ ...c, id: s(c.id), name: s(c.name), limit: n(c.limit), cardId: s(c.cardId) })),
     expenses: (Array.isArray(b.expenses) ? b.expenses : []).map(e => ({
       ...e, id: s(e.id), date: s(e.date), desc: s(e.desc), amount: n(e.amount), catId: s(e.catId), cardId: s(e.cardId),
@@ -110,7 +111,7 @@ export function cardOnlyMonth(template: Month): Month {
   const strip = <T extends object>(o: T): T => { const c = { ...o } as Record<string, unknown>; delete c.version; delete c.updatedAt; delete c.updatedBy; return c as T; };
   return {
     accounts: [], bills: [], transfers: [], loans: [], heloc: helocDefault(), cardOnly: true,
-    budget: { baseline: template.budget.baseline, cards: template.budget.cards.map(strip), cats: template.budget.cats.map(strip), expenses: [] }
+    budget: { baseline: template.budget.baseline, cards: template.budget.cards.map(c => ({ ...strip(c), statementBalance: null })), cats: template.budget.cats.map(strip), expenses: [] }
   };
 }
 

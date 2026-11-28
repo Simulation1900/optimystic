@@ -51,9 +51,19 @@ export function BudgetTab() {
                   <div className="kv"><span>Projected bill</span><b className="num">{fmt(c.projected)}</b></div>
                   <div className="hnote">{c.billName ? `Becomes “${c.billName}” next month` : 'Not linked to a bill'}</div>
                 </>;
+                const card = month.budget.cards.find(x => x.id === c.id);
                 return <div data-testid={`statement-${c.id}`}>
                   <div className="kv"><span>Statement {shortDate(s.start)} – {shortDate(s.end)}</span><b className="num">{fmt(s.soFar)}{s.closed ? '' : ' so far'}</b></div>
-                  <div className="kv"><span>{s.closed ? 'Statement total' : 'Projected statement'}</span><b className="num">{fmt(s.amount)}</b></div>
+                  <div className="kv"><span>{s.entered !== null ? 'Statement balance (from the bank)' : s.closed ? 'Statement total' : 'Projected statement'}</span><b className="num" data-testid={`statement-amount-${c.id}`}>{fmt(s.amount)}</b></div>
+                  <label className="kv">
+                    <span>Bank’s statement balance</span>
+                    <span className="inwrap money" style={{ maxWidth: 120 }}><Field inputMode="decimal" placeholder={s.closed ? 'Enter it' : 'Once it closes'} aria-label={`${c.name} statement balance from the bank`}
+                      value={s.entered ?? ''} format={v => v === '' || v === null || v === undefined ? '' : (Number(v) || 0).toFixed(2)}
+                      onCommit={v => run(() => dispatch({ type: 'card.update', id: c.id, version: card?.version, patch: { statementBalance: v } }))} /></span>
+                  </label>
+                  {s.entered !== null
+                    ? <div className="hnote">{`Paying ${fmt(s.entered)} by the due date keeps this card at zero interest. The charges here come to ${fmt(s.soFar)}; clear the box to go back to them.`}</div>
+                    : s.closed && <div className="hnote">The bank’s statement can differ from the charges here (posting dates, fees, interest). Enter its balance to pay exactly that.</div>}
                   <div className="hnote">{s.billName ? `This month’s “${s.billName}”${s.dueDate ? `, due ${shortDate(s.dueDate)}` : ''}. ${s.closed ? 'Final.' : `Final once it closes ${shortDate(s.end)}.`}` : 'Not linked to a bill'}</div>
                   {s.incomplete && <div className="hwarn">Part of this statement is from {monthLabel(addMonths(mkeyOf(s.start), 0))}, which isn’t in the planner, so the total may be short.</div>}
                 </div>;

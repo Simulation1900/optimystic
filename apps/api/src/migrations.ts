@@ -409,5 +409,15 @@ CREATE TABLE chat_messages (
 );
 CREATE INDEX chat_messages_user ON chat_messages (user_id, id);
 `
+  },
+  {
+    id: 17,
+    name: 'statement balances and posting dates',
+    sql: `
+-- The bank's statement balance for the statement a card closes in a month (the card's bill follows it when set).
+ALTER TABLE budget_cards ADD COLUMN statement_balance numeric(12,2);
+-- When the bank posted a synced charge: statements go by posting date, like the bank's.
+ALTER TABLE card_expenses ADD COLUMN posted_date date;
+`
   }
 ];

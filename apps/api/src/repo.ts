@@ -6,7 +6,7 @@ import {
 } from '@optimystic/core';
 import type { Tx } from './db.js';
 
-type Kind = 'text' | 'num' | 'bool' | 'json' | 'int' | 'nullText' | 'date';
+type Kind = 'text' | 'num' | 'bool' | 'json' | 'int' | 'nullText' | 'date' | 'nullNum' | 'nullDate';
 interface Field { f: string; col: string; kind: Kind }
 interface ListTable { table: string; keyCol: string; fields: Field[]; get: (m: Month) => Array<{ id: string; version?: number }>; set: (m: Month, rows: unknown[]) => void }
 
@@ -45,7 +45,8 @@ export const LISTS: ListTable[] = [
   },
   {
     table: 'budget_cards', keyCol: 'card_key',
-    fields: [F('name', 'name', 'text'), F('billName', 'bill_name', 'text'), F('color', 'color', 'text'), F('closeDay', 'close_day', 'int'), F('dueDay', 'due_day', 'int')],
+    fields: [F('name', 'name', 'text'), F('billName', 'bill_name', 'text'), F('color', 'color', 'text'), F('closeDay', 'close_day', 'int'), F('dueDay', 'due_day', 'int'),
+      F('statementBalance', 'statement_balance', 'nullNum')],
     get: m => m.budget.cards, set: (m, r) => { m.budget.cards = r as BudgetCard[]; }
   },
   {
@@ -56,7 +57,8 @@ export const LISTS: ListTable[] = [
   {
     table: 'card_expenses', keyCol: 'id',
     fields: [F('date', 'date', 'date'), F('desc', 'description', 'text'), F('amount', 'amount', 'num'), F('catId', 'cat_key', 'text'),
-      F('cardId', 'card_key', 'text'), F('source', 'source', 'text'), F('catChosen', 'cat_chosen', 'bool'), F('externalId', 'external_id', 'nullText')],
+      F('cardId', 'card_key', 'text'), F('source', 'source', 'text'), F('catChosen', 'cat_chosen', 'bool'), F('externalId', 'external_id', 'nullText'),
+      F('posted', 'posted_date', 'nullDate')],
     get: m => m.budget.expenses, set: (m, r) => { m.budget.expenses = r as CardExpense[]; }
   }
 ];
@@ -74,6 +76,8 @@ const toDb = (v: unknown, k: Kind): unknown => {
     case 'nullText': return v ? String(v) : null;
     case 'text': return v === null || v === undefined ? '' : String(v);
     case 'date': return String(v);
+    case 'nullNum': return v === null || v === undefined || v === '' ? null : Number(v);
+    case 'nullDate': return v ? String(v) : null;
   }
 };
 const fromDb = (v: unknown, k: Kind): unknown => {
@@ -85,6 +89,8 @@ const fromDb = (v: unknown, k: Kind): unknown => {
     case 'nullText': return v ?? null;
     case 'text': return v ?? '';
     case 'date': return String(v);
+    case 'nullNum': return v === null || v === undefined ? null : Number(v);
+    case 'nullDate': return v ? String(v) : null;
   }
 };
 /** What a row's fields look like in storage, for change detection and the audit log. */

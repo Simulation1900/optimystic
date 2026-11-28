@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { budgetStats, buildNewMonth, newlyOverBudget, withPending, cardItems, importCardItems, importSynced, isoInZone, parseCardCSV, syncMessage, type SfTransaction } from '../src/index.js';
+import { budgetStats, buildNewMonth, newlyOverBudget, withPending, cardItems, importCardItems, importSynced, isoInZone, parseCardCSV, syncMessage, statementsFor, applyStatementBills, type SfTransaction } from '../src/index.js';
 import { fixture, sampleState, seqId } from './helpers.js';
 import { applyOp } from '../src/index.js';
 
@@ -31,9 +31,9 @@ describe('card sync', () => {
       pending: 1, payments: 1,
       pendingItems: [{ id: 'd', date: '2026-10-23', desc: 'SHELL OIL 1', amount: 20 }],
       items: [
-        { id: 'a', date: '2026-10-20', desc: 'KROGER #884', amount: 133.72 },
-        { id: 'b', date: '2026-10-21', desc: 'Amazon.com', amount: -38.37 },
-        { id: 'e', date: '2026-10-24', desc: 'NO TRANSACTED DATE', amount: 5 }
+        { id: 'a', date: '2026-10-20', desc: 'KROGER #884', amount: 133.72, posted: '2026-10-21' },
+        { id: 'b', date: '2026-10-21', desc: 'Amazon.com', amount: -38.37, posted: '2026-10-22' },
+        { id: 'e', date: '2026-10-24', desc: 'NO TRANSACTED DATE', amount: 5, posted: '2026-10-24' }
       ]
     });
   });
@@ -42,9 +42,9 @@ describe('card sync', () => {
     const st = twoMonths();
     const { items } = cardItems([tx('a', '2026-10-20', 'KROGER #884', '-133.72'), tx('b', '2026-11-02', 'SHELL OIL 9', '-40.00'), tx('z', '2026-08-01', 'OLD', '-1')]);
     const r = importSynced(st.months, items, 'card-chase', st.months['2026-11'], seqId);
-    expect(r).toEqual({ added: 2, matched: 0, already: 0, skipped: 0, older: 1, months: ['2026-10', '2026-11'] });
+    expect(r).toEqual({ added: 2, matched: 0, already: 0, skipped: 0, older: 1, months: ['2026-10', '2026-11'], postedIn: [] });
     expect(syncMessage(r)).toBe('Added 2 charges to October 2026, November 2026. 1 older charge from before the planner’s first month left out.');
-    expect(st.months['2026-10'].budget.expenses[0]).toMatchObject({ desc: 'KROGER #884', amount: 133.72, catId: 'cat-groceries', source: 'sync', catChosen: false, externalId: 'a' });
+    expect(st.months['2026-10'].budget.expenses[0]).toMatchObject({ desc: 'KROGER #884', amount: 133.72, catId: 'cat-groceries', source: 'sync', catChosen: false, externalId: 'a', posted: '2026-10-21' });
     expect(importSynced(st.months, items, 'card-chase', st.months['2026-11'], seqId)).toMatchObject({ added: 0, already: 2, older: 1 });
     // a charge in a month after the first that hasn't been started yet is a real skip
     const later = importSynced(st.months, cardItems([tx('q', '2026-12-02', 'X', '-1')]).items, 'card-chase', st.months['2026-11'], seqId);
@@ -120,5 +120,53 @@ describe('pending charges that never seem to post', () => {
     ];
     const posted = [{ date: '2026-11-04', desc: 'KROGER #12', amount: 40 }, { date: '2026-10-20', desc: 'SHELL', amount: 25 }];
     expect(unsettledPending(pending, posted).map(p => p.id)).toEqual(['p2', 'p3']);
+  });
+});
+
+describe('statements by posting date, and the bank’s statement balance', () => {
+  const K = '2026-11';
+  const card = (st: ReturnType<typeof twoMonths>) => st.months[K].budget.cards.find(c => c.id === 'card-chase')!;
+
+  it('a charge made before the statement closes but posted after it lands on the next statement', () => {
+    const st = twoMonths();
+    applyOp(st.months[K], K, { type: 'card.update', id: 'card-chase', patch: { closeDay: 22 } });
+    const { items } = cardItems([
+      tx('in', '2026-11-10', 'KROGER #884', '-100.00'),
+      // made Nov 22 (the closing day), posted Nov 24: next statement
+      { id: 'late', transacted_at: at('2026-11-22'), posted: at('2026-11-24'), description: 'SURFIRE COFFEE', amount: '-8.13' },
+      // made Oct 22 (last cycle), posted Oct 23: this statement
+      { id: 'early', transacted_at: at('2026-10-22'), posted: at('2026-10-23'), description: 'TIGERMARKET', amount: '-4.58' }
+    ]);
+    importSynced(st.months, items, 'card-chase', st.months[K], seqId);
+    const s = statementsFor(st.months, K, '2026-11-28').find(x => x.cardId === 'card-chase')!;
+    expect(s).toMatchObject({ start: '2026-10-23', end: '2026-11-22', closed: true, soFar: 104.58, amount: 104.58, entered: null });
+  });
+
+  it('fills in posting dates on charges already synced, and says which months changed', () => {
+    const st = twoMonths();
+    const raw = [tx('a', '2026-11-10', 'KROGER #884', '-100.00')];
+    const first = importSynced(st.months, cardItems(raw).items.map(({ posted: _, ...i }) => i), 'card-chase', st.months[K], seqId);
+    expect(first.added).toBe(1);
+    expect(st.months[K].budget.expenses.find(e => e.externalId === 'a')!.posted).toBeUndefined();
+    const again = importSynced(st.months, cardItems(raw).items, 'card-chase', st.months[K], seqId);
+    expect(again).toMatchObject({ added: 0, already: 1, postedIn: [K] });
+    expect(st.months[K].budget.expenses.find(e => e.externalId === 'a')!.posted).toBe('2026-11-11');
+  });
+
+  it('the bank’s statement balance sets the bill, stays put through syncs, and clears', () => {
+    const st = twoMonths();
+    applyOp(st.months[K], K, { type: 'card.update', id: 'card-chase', patch: { closeDay: 22 } });
+    applyOp(st.months[K], K, { type: 'card.update', id: 'card-chase', patch: { statementBalance: '1,977.25' } });
+    expect(card(st).statementBalance).toBe(1977.25);
+    importSynced(st.months, cardItems([tx('x', '2026-11-10', 'KROGER #884', '-50.00')]).items, 'card-chase', st.months[K], seqId);
+    const s = statementsFor(st.months, K, '2026-11-28').find(x => x.cardId === 'card-chase')!;
+    expect(s).toMatchObject({ amount: 1977.25, entered: 1977.25 });
+    applyStatementBills(st.months, K, '2026-11-28');
+    expect(st.months[K].bills.find(b => b.name === card(st).billName)!.amount).toBe(1977.25);
+    // a new month starts without it: each statement is entered on its own month
+    expect(buildNewMonth(st.months[K], { balances: 'same', cardBills: 'keep', copyOneTime: false }, seqId).budget.cards.find(c => c.id === 'card-chase')!.statementBalance).toBeNull();
+    applyOp(st.months[K], K, { type: 'card.update', id: 'card-chase', patch: { statementBalance: '' } });
+    expect(card(st).statementBalance).toBeNull();
+    expect(statementsFor(st.months, K, '2026-11-28').find(x => x.cardId === 'card-chase')!.entered).toBeNull();
   });
 });

@@ -18,8 +18,13 @@ export interface Statement {
   /** Net charges in the cycle so far (returns subtract). */
   soFar: number;
   closed: boolean;
-  /** The bill: the statement total once closed; before that, charges so far + the card's budget for the days left. */
+  /**
+   * The bill: the bank's statement balance when it's been entered; otherwise the statement total once closed, and
+   * before that, charges so far + the card's budget for the days left.
+   */
   amount: number;
+  /** The statement balance entered from the bank (null = not entered; the amount comes from the charges). */
+  entered: number | null;
   /** Charges in the cycle dated in a month the planner doesn't have (so the total may be short). */
   incomplete: boolean;
 }
@@ -34,8 +39,9 @@ export function statementsFor(months: Record<string, Month>, key: string, today:
   const prevKey = addMonths(key, -1);
   return m.budget.cards.filter(c => c.closeDay).map(c => {
     const { start, end } = cycleClosingIn(key, c.closeDay!);
+    // A statement holds what posted in its cycle (the bank's posting date when sync gave one, else the charge date).
     const charges = [m, months[prevKey]].filter(Boolean).flatMap(x => x!.budget.expenses)
-      .filter(e => e.cardId === c.id && e.date >= start && e.date <= end);
+      .filter(e => { const d = e.posted || e.date; return e.cardId === c.id && d >= start && d <= end; });
     const soFar = r2(charges.reduce((t, e) => t + Math.round(e.amount * 100), 0) / 100);
     const closed = today > end;
     let amount = soFar;
@@ -44,9 +50,11 @@ export function statementsFor(months: Record<string, Month>, key: string, today:
       const total = days(start, end), left = today < start ? total : days(today, end) - 1;
       amount = r2(soFar + budget * Math.max(0, left) / total);
     }
+    const entered = c.statementBalance === null || c.statementBalance === undefined ? null : r2(Number(c.statementBalance) || 0);
+    if (entered !== null) amount = entered;
     const dueKey = addMonths(key, 1);
     return {
-      cardId: c.id, cardName: c.name, billName: c.billName, start, end, soFar, closed, amount,
+      cardId: c.id, cardName: c.name, billName: c.billName, start, end, soFar, closed, amount, entered,
       dueDate: c.dueDay ? iso(dueKey, c.dueDay) : null,
       incomplete: !months[prevKey] && start < `${key}-01`
     };

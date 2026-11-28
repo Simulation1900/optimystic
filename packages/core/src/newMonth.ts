@@ -38,7 +38,7 @@ export function buildNewMonth(src: Month, opts: NewMonthOptions, newId: () => st
     transfers: (s.transfers || []).filter(t => t.recurring).map(t => strip({ ...t, id: newId(), done: false })),
     loans: s.loans.map(strip),
     heloc: { ...strip(s.heloc), draws: [] },
-    budget: { baseline: s.budget.baseline, cards: s.budget.cards.map(strip), cats: s.budget.cats.map(strip), expenses: [] }
+    budget: { baseline: s.budget.baseline, cards: s.budget.cards.map(c => ({ ...strip(c), statementBalance: null })), cats: s.budget.cats.map(strip), expenses: [] }
   };
   if (opts.cardBills !== 'keep') {
     const cs = budgetStats(src);

@@ -286,6 +286,19 @@ test('a card with a closing day: its bill follows the statement that closes this
   const amount = (await tile.locator('.kv').nth(1).locator('b').textContent())!;
   await tab(page, 'Bills');
   await expect(page.locator('[data-bill="Chase Credit Bill"] .amt')).toHaveText(amount);
+  // the bank's statement balance wins over the charges, and clearing it goes back to them
+  await tab(page, 'Card');
+  await page.getByLabel('Chase statement balance from the bank').fill('1977.25');
+  await page.getByLabel('Chase statement balance from the bank').press('Enter');
+  await expect(page.getByTestId('statement-amount-card-chase')).toHaveText('$1,977.25');
+  await expect(tile).toContainText('Statement balance (from the bank)');
+  await expect(page.locator('.syncpill')).toHaveText('Saved');
+  await tab(page, 'Bills');
+  await expect(page.locator('[data-bill="Chase Credit Bill"] .amt')).toHaveText('$1,977.25');
+  await tab(page, 'Card');
+  await page.getByLabel('Chase statement balance from the bank').fill('');
+  await page.getByLabel('Chase statement balance from the bank').press('Enter');
+  await expect(page.getByTestId('statement-amount-card-chase')).toHaveText(amount);
 });
 
 test('older card charges get card-only months', async ({ page }) => {

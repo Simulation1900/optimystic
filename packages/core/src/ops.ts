@@ -34,7 +34,7 @@ export type Op =
   | { type: 'heloc.cover'; acctId?: string; ids?: string[] }
   | { type: 'budget.update'; version?: number; patch: { baseline?: number | string } }
   | { type: 'card.add'; id: string; name?: string }
-  | { type: 'card.update'; id: string; version?: number; patch: { name?: string; billName?: string; color?: string; closeDay?: number | string | null; dueDay?: number | string | null } }
+  | { type: 'card.update'; id: string; version?: number; patch: { name?: string; billName?: string; color?: string; closeDay?: number | string | null; dueDay?: number | string | null; statementBalance?: number | string | null } }
   | { type: 'card.remove'; id: string; version?: number }
   | { type: 'cat.add'; id: string; name?: string; limit?: number | string; cardId?: string }
   | { type: 'cat.update'; id: string; version?: number; patch: { name?: string; limit?: number | string; cardId?: string } }
@@ -312,6 +312,11 @@ export function applyOp(m: Month, key: string, op: Op): void {
       if ('color' in p) c.color = color(p.color, c.color);
       if ('closeDay' in p) c.closeDay = dueDay(p.closeDay);
       if ('dueDay' in p) c.dueDay = dueDay(p.dueDay);
+      if ('statementBalance' in p) {
+        const v = p.statementBalance;
+        // Blank clears it (the bill goes back to following the charges). A credit balance is allowed (negative).
+        c.statementBalance = v === null || v === undefined || String(v).trim() === '' ? null : money(v);
+      }
       return;
     }
     case 'card.remove': {

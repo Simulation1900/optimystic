@@ -73,6 +73,7 @@ async function doSync(db: Db, cfg: Config, userId: number | null, sinceOverride?
     const links = (await db.query('SELECT sf_account_id, card_key FROM bank_links WHERE connection_id = $1 AND card_key IS NOT NULL', [conn.id])).rows;
 
     const total: SyncResult & { pending: number } = { added: 0, matched: 0, already: 0, skipped: 0, older: 0, months: [], pending: 0 };
+    const postedIn: string[] = []; // months where charges already here got their posting dates
     let over: OverBudget[] = [];
     let created: string[] = [];
     const feed: unknown[] = [];
@@ -119,10 +120,12 @@ async function doSync(db: Db, cfg: Config, userId: number | null, sinceOverride?
         for (const k of keys) await saveMonth(c, k, before[k], after[k], userId, 'card-sync');
         total.added += r.added; total.matched += r.matched; total.already += r.already; total.skipped += r.skipped; total.older = (total.older || 0) + (r.older || 0);
         total.months = [...new Set([...total.months, ...r.months])].sort();
+        postedIn.push(...(r.postedIn || []));
       }
       // New charges change the statements the card bills come from (this month's and next month's).
       // Pending charges change projected statements too, so refresh the working month's bills on every sync.
-      await refreshStatementBills(c, [...total.months.flatMap(k => [k, addMonths(k, 1)]), ...(template ? [template] : [])], userId);
+      // Posting dates filled in on charges already here can move them between statements too.
+      await refreshStatementBills(c, [...total.months, ...postedIn].flatMap(k => [k, addMonths(k, 1)]).concat(template ? [template] : []), userId);
       // Over-budget alerts only for the working month (this month, or the latest one), pending charges counted:
       // a category alerts when posted + pending first crosses its limit, not again when a pending charge posts.
       const post = template ? await shownBefore() : null;

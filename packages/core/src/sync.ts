@@ -18,7 +18,8 @@ export interface SfTransaction {
   pending?: boolean;
 }
 
-export interface SyncItem { id: string; date: string; desc: string; amount: number }
+/** `posted`: the bank's posting date ('YYYY-MM-DD'), once it has posted. */
+export interface SyncItem { id: string; date: string; desc: string; amount: number; posted?: string }
 
 /** A charge still flagged pending this many days after its posting date is treated as posted. */
 export const STALE_PENDING_DAYS = 3;
@@ -61,7 +62,8 @@ export function cardItems(txns: SfTransaction[], tz?: string, now = Date.now() /
     const desc = cleanDesc(String(t.description || t.payee || ''));
     if (!raw || !desc) continue;
     if (PAY.test(desc) || (raw > 0 && /\bPAYMENT\b/i.test(desc))) { if (!(t.pending || !t.posted)) payments++; continue; }
-    const item = { id: String(t.id), date: isoInZone(t.transacted_at || t.posted || now, tz), desc, amount: r2(-raw) };
+    const item: SyncItem = { id: String(t.id), date: isoInZone(t.transacted_at || t.posted || now, tz), desc, amount: r2(-raw) };
+    if (t.posted > 0) item.posted = isoInZone(t.posted, tz);
     // Pending charges are shown but not filed: their id and amount often change when they post. Some banks (BoA
     // through MX) leave the pending flag on after a charge has posted; a posting date over 3 days old wins.
     const stalePendingFlag = t.pending && t.posted > 0 && now - t.posted > STALE_PENDING_DAYS * 86400;
@@ -79,6 +81,8 @@ export interface SyncResult {
   /** Dated before the planner's first month: older than anything tracked, so left out quietly. */
   older?: number;
   months: string[];
+  /** Months where a charge already in the planner got its posting date (or a corrected one). */
+  postedIn?: string[];
 }
 
 /**
@@ -93,25 +97,30 @@ export function importSynced(months: Record<string, Month>, items: SyncItem[], c
   let added = 0, matched = 0, already = 0, skipped = 0, older = 0;
   const touched = new Set<string>();
   const first = firstMonth || Object.keys(months).sort()[0];
+  const postedIn = new Set<string>();
+  const setPosted = (e: CardExpense, i: SyncItem) => {
+    if (i.posted && e.posted !== i.posted) { e.posted = i.posted; postedIn.add(e.date.slice(0, 7)); }
+  };
   for (const i of items) {
-    if (all().some(e => e.externalId === i.id)) { already++; continue; }
+    const have = all().find(e => e.externalId === i.id);
+    if (have) { setPosted(have, i); already++; continue; }
     const m = months[i.date.slice(0, 7)];
     if (!m) { if (first && i.date.slice(0, 7) < first) older++; else skipped++; continue; }
     const key = merchantKey(i.desc);
     const twin = all().find(e => !e.externalId && e.cardId === cardId && Math.round(e.amount * 100) === Math.round(i.amount * 100)
       && dayDiff(e.date, i.date) <= 5 && (e.desc === i.desc || merchantKey(e.desc) === key));
-    if (twin) { twin.externalId = i.id; matched++; continue; }
+    if (twin) { twin.externalId = i.id; setPosted(twin, i); matched++; continue; }
     const b = m.budget;
     if (!b.cards.some(c => c.id === cardId)) {
       const src = template?.budget.cards.find(c => c.id === cardId);
       if (src) { const c = clone(src); delete c.version; b.cards.push(c); }
     }
     const c = guessCat(i.desc, b, memory);
-    const e: CardExpense = { id: newId(), date: i.date, desc: i.desc, amount: i.amount, catId: c ? c.id : '', cardId, source: 'sync', catChosen: false, externalId: i.id };
+    const e: CardExpense = { id: newId(), date: i.date, desc: i.desc, amount: i.amount, catId: c ? c.id : '', cardId, source: 'sync', catChosen: false, externalId: i.id, ...(i.posted ? { posted: i.posted } : {}) };
     b.expenses.push(e);
     added++; touched.add(i.date.slice(0, 7));
   }
-  return { added, matched, already, skipped, older, months: [...touched].sort() };
+  return { added, matched, already, skipped, older, months: [...touched].sort(), postedIn: [...postedIn].sort() };
 }
 
 export const syncMessage = (r: SyncResult) =>

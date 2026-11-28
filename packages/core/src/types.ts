@@ -86,6 +86,12 @@ export interface BudgetCard extends RowMeta {
   closeDay?: number | null;
   /** Day of the month the payment is due (shown on the card's bill). */
   dueDay?: number | null;
+  /**
+   * The statement balance from the bank for the statement that closes this month (null = not entered). When set,
+   * the card's bill is this amount: the bank's statement can differ from the charges the planner has (posting dates,
+   * fees, interest), and paying it in full is what keeps the card at zero interest.
+   */
+  statementBalance?: number | null;
 }
 
 export interface BudgetCategory extends RowMeta {
@@ -109,6 +115,11 @@ export interface CardExpense extends RowMeta {
   catChosen?: boolean;
   /** The bank's transaction id, for charges brought in (or matched) by card sync. */
   externalId?: string;
+  /**
+   * The day the bank posted it ('YYYY-MM-DD'), from card sync (null: not known, e.g. typed in or a CSV line).
+   * Statements go by this: a charge made the day before a statement closes can post after it and land on the next.
+   */
+  posted?: string | null;
 }
 
 export interface Budget {
