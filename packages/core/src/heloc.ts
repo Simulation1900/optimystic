@@ -76,29 +76,41 @@ export function helocCalc(m: Month, key: string) {
   }
   const hbill = helocBill(m), applied = hbill?.helocApplied || null;
   const preB = r2(B + (applied ? applied.principal : 0)); // balance before this month's payment
+  // This month's bill is on the balance before this month's draws; a draw shows up in next month's.
+  const billed = billedBalance(m);
   const days = daysIn(key);
   return {
-    B, rate, r, endKey, mLeft, io, custom, repayM, repayEndKey, repayLeft, applied, preB, days,
+    B, rate, r, endKey, mLeft, io, custom, repayM, repayEndKey, repayLeft, applied, preB, days, billed,
     repayPmt: ceil2(amRaw(B, repayM, r)),
-    thisMonth: mLeft > 0 ? r2(preB * rate * days / 365) : (applied ? ceil2(amRaw(preB, Math.max(1, repayLeft), r)) : min.pmt),
-    lo: r2(preB * rate * 28 / 365), hi: r2(preB * rate * 31 / 365),
+    thisMonth: mLeft > 0 ? r2(billed * rate * days / 365) : ceil2(amRaw(billed, Math.max(1, repayLeft), r)),
+    lo: r2(billed * rate * 28 / 365), hi: r2(billed * rate * 31 / 365),
     opts: opts.filter((o): o is HelocOption => !!o)
   };
 }
 export type HelocCalc = ReturnType<typeof helocCalc>;
 
+/** What this month's HELOC bill is figured on: the balance before this month's payment and before this month's draws. */
+export function billedBalance(m: Month): number {
+  const h = m.heloc, applied = helocBill(m)?.helocApplied;
+  const drawn = (h.draws || []).reduce((t, d) => t + (Number(d.amount) || 0), 0);
+  return Math.max(0, r2((Number(h.balance) || 0) + (applied ? applied.principal : 0) - drawn));
+}
+
 export interface HelocNextPayment {
-  /** The month the payment is for: this one while its HELOC bill isn't paid yet, otherwise the next. */
+  /** The month the payment is for: always the next one (this month's bill doesn't change with a draw). */
   key: string;
   amount: number;
   /** Interest only (draw period), or principal and interest (repayment period). */
   interestOnly: boolean;
+  /** The balance it's figured on: today's, this month's draws included, less what this month's payment will pay off. */
+  balance: number;
 }
 
 /**
- * The next HELOC payment if `extra` more were drawn now (0: as things stand). Same rules as the
- * payment panel: interest-only during the draw period (balance × APR × days ÷ 365), then the
- * balance amortized over the repayment months left.
+ * Next month's HELOC payment if `extra` more were drawn now (0: as things stand). A draw doesn't change
+ * this month's bill; it's in the balance next month's is figured on. Same rules as the payment panel:
+ * interest-only during the draw period (balance × APR × days ÷ 365), then the balance amortized over
+ * the repayment months left.
  */
 export function helocNextPayment(m: Month, key: string, extra = 0): HelocNextPayment {
   const h = m.heloc, hb = helocBill(m);
@@ -106,15 +118,19 @@ export function helocNextPayment(m: Month, key: string, extra = 0): HelocNextPay
   const endKey = addMonths(h.start || '2025-05', Math.round((Number(h.drawYears) || 0) * 12));
   const repayEndKey = addMonths(endKey, Math.round((Number(h.repayYears) || 0) * 12));
   const B = Math.max(0, Number(h.balance) || 0);
-  const pending = !hb || !hb.paid;
-  const at = pending ? key : addMonths(key, 1);
-  // This month's payment is figured on the balance before it (a paid one has already come off B).
-  const bal = r2((pending && hb?.helocApplied ? B + hb.helocApplied.principal : B) + Math.max(0, extra));
+  // A HELOC bill not paid yet will still pay some principal off this month (a paid one already has).
+  let payingOff = 0;
+  if (hb && !hb.paid) {
+    const due = r2(billedBalance(m) * rate * daysIn(key) / 365);
+    payingOff = Math.min(B, Math.max(0, r2((Number(hb.amount) || 0) - due)));
+  }
+  const at = addMonths(key, 1);
+  const balance = r2(Math.max(0, B - payingOff) + Math.max(0, extra));
   const interestOnly = mIdx(endKey) - mIdx(at) > 0;
   const amount = interestOnly
-    ? r2(bal * rate * daysIn(at) / 365)
-    : ceil2(amRaw(bal, Math.max(1, mIdx(repayEndKey) - mIdx(at)), r));
-  return { key: at, amount, interestOnly };
+    ? r2(balance * rate * daysIn(at) / 365)
+    : ceil2(amRaw(balance, Math.max(1, mIdx(repayEndKey) - mIdx(at)), r));
+  return { key: at, amount, interestOnly, balance };
 }
 
 /** If someone pays a custom amount that leaves a balance when repayment starts, what would the payment become? */
@@ -129,10 +145,13 @@ export function customWarning(c: HelocCalc): { kind: 'below-min'; min: number } 
   return null;
 }
 
-/** Rule 5: interest = balance × APR × days in the month ÷ 365; the rest to principal. */
+/**
+ * Rule 5: interest = balance × APR × days in the month ÷ 365; the rest to principal. The balance is the one
+ * the bill was figured on: before this month's draws (those are in next month's interest).
+ */
 export function applyHeloc(m: Month, b: Bill, key: string): void {
   const h = m.heloc, B = Math.max(0, Number(h.balance) || 0), amt = Number(b.amount) || 0;
-  const due = r2(B * (Number(h.rate) || 0) / 100 * daysIn(key) / 365);
+  const due = r2(billedBalance(m) * (Number(h.rate) || 0) / 100 * daysIn(key) / 365);
   const interest = r2(Math.min(amt, due));
   const principal = r2(Math.min(B, Math.max(0, amt - interest)));
   h.balance = r2(B - principal);

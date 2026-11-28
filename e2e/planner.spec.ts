@@ -235,7 +235,7 @@ test('external deposits: money from outside the household into one account', asy
   await expect(page.locator('.xrow.done')).toHaveCount(1);
 });
 
-test('HELOC as a transfer source: draws into the account, estimates the next payment, sets the HELOC bill, undoes', async ({ page }) => {
+test('HELOC as a transfer source: draws into the account, estimates next month’s payment, leaves this month’s bill, undoes', async ({ page }) => {
   await seeded(page);
   await page.getByRole('button', { name: 'Transfer', exact: true }).click();
   const dlg = page.getByRole('dialog');
@@ -244,13 +244,14 @@ test('HELOC as a transfer source: draws into the account, estimates the next pay
   await dlg.getByLabel('To').selectOption('sav1');
   await dlg.getByLabel('Amount').fill('600');
   await expect(dlg.getByTestId('transfer-preview')).toContainText('Ending balance: Savings $0.00');
-  // 55,601.82 × 8% × 30 ÷ 365, up from 361.66
-  await expect(dlg.getByTestId('heloc-next-payment')).toContainText('$365.60');
-  await expect(dlg.getByTestId('heloc-next-payment')).toContainText('was $361.66');
-  await expect(dlg.getByLabel('Set the “HELOC” bill to $365.60')).toBeChecked();
+  // December: 55,601.82 × 8% × 31 ÷ 365, up from 373.71; November's bill stays 361.66
+  await expect(dlg.getByText('December 2026 payment')).toBeVisible();
+  await expect(dlg.getByTestId('heloc-next-payment')).toContainText('$377.79');
+  await expect(dlg.getByTestId('heloc-next-payment')).toContainText('was $373.71');
   await dlg.getByRole('button', { name: 'Draw', exact: true }).click();
   await expect(page.getByTestId('left-sav1')).toHaveText('$0.00');
-  await expect(page.getByTestId('left-over')).toHaveText('$1,772.20'); // +600 drawn, −3.94 on the higher HELOC bill
+  await expect(page.getByTestId('left-over')).toHaveText('$1,776.14'); // +600 drawn; this month's HELOC bill unchanged
+  await expect(page.locator('[data-bill="HELOC"]')).toContainText('$361.66');
   const row = page.locator('.xrow.draw');
   await expect(row).toContainText('HELOC');
   await expect(row).toContainText('$600.00');

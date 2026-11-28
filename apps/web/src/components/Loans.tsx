@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import {
-  addMonths, clone, customWarning, fmt, helocCalc, loanCalc, mIdx, monthLabel, r2, shortLabel, shortfalls, sum, uid, billsFor, cents,
+  addMonths, clone, customWarning, fmt, helocCalc, helocNextPayment, loanCalc, mIdx, monthLabel, r2, shortLabel, shortfalls, sum, uid, billsFor, cents,
   type HelocCalc, type Loan, type LoanCalc, type LoanPlan, type Month
 } from '@optimystic/core';
 import { dispatch, getState, toast, useStore } from '../store';
@@ -190,7 +190,7 @@ function Shortfalls({ month, c, mkey }: { month: Month; c: HelocCalc; mkey: stri
             <button className="mini" disabled={x.need > avail} onClick={() => run(() => dispatch({ type: 'heloc.cover', acctId: x.account.id, ids: [uid()] }))}>Draw</button></div>
         ))}</div>
         <div className="kv tot"><span>Total shortfall</span><b className="neg num">{fmt(totalNeed)}</b></div>
-        <div className="kv"><span>Payment after covering</span><b className="num">{fmt(r2((c.B + totalNeed) * c.rate * c.days / 365))}</b></div>
+        <div className="kv"><span>{monthLabel(addMonths(mkey, 1))} payment after covering</span><b className="num">{fmt(helocNextPayment(month, mkey, totalNeed).amount)}</b></div>
         <button className="pbtn wide" disabled={totalNeed > avail} onClick={() => run(() => dispatch({ type: 'heloc.cover', ids: short.map(() => uid()) }))}>Cover all · {fmt(totalNeed)}</button>
         {totalNeed > avail && <div className="hwarn">Not enough available credit to cover all of it.</div>}
       </>}

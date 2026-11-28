@@ -121,24 +121,31 @@ describe('external deposits (money from outside the household)', () => {
 });
 
 describe('next HELOC payment (for a draw from the transfer dialog)', () => {
-  it('this month while its HELOC bill is unpaid: matches the payment panel, and grows with a draw', () => {
+  it('a draw leaves this month’s bill alone and shows up in next month’s payment', () => {
     const m = sampleMonth();
-    expect(helocNextPayment(m, K)).toEqual({ key: K, amount: helocCalc(m, K).thisMonth, interestOnly: true });
-    expect(helocNextPayment(m, K).amount).toBe(361.66);
-    expect(helocNextPayment(m, K, 1000).amount).toBe(368.23); // 56,001.82 × 8% × 30 ÷ 365
+    expect(helocNextPayment(m, K)).toEqual({ key: '2026-12', amount: 373.71, interestOnly: true, balance: 55001.82 }); // 31 days
+    expect(helocNextPayment(m, K, 1000).amount).toBe(380.51); // 56,001.82 × 8% × 31 ÷ 365
+    const before = helocCalc(m, K).thisMonth;
+    applyOp(m, K, { type: 'heloc.draw', id: 'd1', acctId: 'sav1', amount: 1000 });
+    expect(helocCalc(m, K).thisMonth).toBe(before); // 361.66: still on the balance before the draw
+    expect(helocNextPayment(m, K).amount).toBe(380.51);
+    // paying this month’s bill splits it on that same balance: all interest, nothing to principal
+    applyOp(m, K, { type: 'bill.update', id: 'b-heloc', patch: { paid: true } });
+    expect(m.bills.find(b => b.id === 'b-heloc')!.helocApplied).toEqual({ interest: 361.66, principal: 0 });
+    expect(helocNextPayment(m, K).amount).toBe(380.51);
   });
 
-  it('next month once this month’s is paid', () => {
+  it('counts the principal an unpaid bill will still pay off', () => {
     const m = sampleMonth();
-    m.bills.find(b => b.name === 'HELOC')!.paid = true;
-    expect(helocNextPayment(m, K)).toEqual({ key: '2026-12', amount: 373.71, interestOnly: true }); // 31 days
+    m.bills.find(b => b.id === 'b-heloc')!.amount = 1361.66; // 1,000 over the interest
+    expect(helocNextPayment(m, K).balance).toBe(54001.82);
   });
 
   it('principal and interest in the repayment period', () => {
     const m = sampleMonth();
     const p = helocNextPayment(m, '2036-01');
     expect(p.interestOnly).toBe(false);
-    expect(p.amount).toBe(helocCalc(m, '2036-01').thisMonth);
+    expect(p.key).toBe('2036-02');
     expect(helocNextPayment(m, '2036-01', 5000).amount).toBeGreaterThan(p.amount);
   });
 });

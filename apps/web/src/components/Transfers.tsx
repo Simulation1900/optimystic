@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { acctStats, cents, EXTERNAL, fmt, helocBill, helocNextPayment, monthLabel, r2, surplusAccounts, uid, type Month, type Transfer } from '@optimystic/core';
+import { acctStats, cents, EXTERNAL, fmt, helocNextPayment, monthLabel, r2, surplusAccounts, uid, type Month, type Transfer } from '@optimystic/core';
 import { dispatch, toast, useStore } from '../store';
 import { ask, Modal } from '../ui';
 
@@ -33,9 +33,6 @@ export function TransferHost() {
   return open ? <TransferDialog transfer={open.transfer} preset={open.preset} onClose={() => setOpen(null)} /> : null;
 }
 
-/** The month a payment estimate is for, short: "Dec". */
-const monShort = (key: string) => monthLabel(key).split(' ')[0].slice(0, 3);
-
 function TransferDialog({ transfer: t, preset, onClose }: { transfer: Transfer | null; preset: TransferPreset; onClose: () => void }) {
   const month = useStore(s => s.month)!, key = useStore(s => s.key);
   const accts = month.accounts;
@@ -60,21 +57,16 @@ function TransferDialog({ transfer: t, preset, onClose }: { transfer: Transfer |
     return r2(s + (id === toId ? amt : 0) - (id === fromId ? amt : 0));
   };
 
-  // The HELOC's next payment now and with this draw, and whether this month's HELOC bill can follow it.
+  // Next month's HELOC payment without and with this draw (this month's bill doesn't change).
   const payNow = helocNextPayment(month, key);
   const payAfter = helocNextPayment(month, key, amt);
-  const hb = helocBill(month);
-  const billFollows = !!hb && !hb.paid && payAfter.key === key;
-  const [setBill, setSetBill] = useState(true);
   const tooMuch = heloc && amt > avail + 0.001;
 
   function submit(e: FormEvent) {
     e.preventDefault();
     try {
-      if (heloc) {
-        dispatch({ type: 'heloc.draw', id: uid(), acctId: toId, amount: amt });
-        if (billFollows && setBill) dispatch({ type: 'heloc.setBill', amount: payAfter.amount });
-      } else if (t) dispatch({ type: 'transfer.update', id: t.id, version: t.version, patch: { fromId, toId, amount, note, recurring } });
+      if (heloc) dispatch({ type: 'heloc.draw', id: uid(), acctId: toId, amount: amt });
+      else if (t) dispatch({ type: 'transfer.update', id: t.id, version: t.version, patch: { fromId, toId, amount, note, recurring } });
       else dispatch({ type: 'transfer.add', id: uid(), fromId, toId, amount, note, recurring });
       onClose();
     } catch (err) { toast((err as Error).message, true); }
@@ -123,14 +115,11 @@ function TransferDialog({ transfer: t, preset, onClose }: { transfer: Transfer |
         {heloc && (
           <div className="hcard" data-testid="heloc-preview" style={{ marginTop: 8, padding: '10px 12px' }}>
             <div className="kv"><span>HELOC balance</span><b className="num">{fmt(h.balance)} → {fmt(r2((Number(h.balance) || 0) + amt))}</b></div>
-            <div className="kv"><span>Next payment ({monShort(payAfter.key)})</span>
+            <div className="kv"><span>{monthLabel(payAfter.key)} payment</span>
               <b className="num" data-testid="heloc-next-payment">≈ {fmt(payAfter.amount)}{amt > 0 && payAfter.amount !== payNow.amount && <span className="lede"> (was {fmt(payNow.amount)})</span>}</b></div>
-            <div className="hnote">{payAfter.interestOnly
+            <div className="hnote">{`${monthLabel(key)}’s HELOC bill stays as it is; the draw is in next month’s. `}{payAfter.interestOnly
               ? `Interest only during the draw period: balance × ${h.rate}% × days in ${monthLabel(payAfter.key)} ÷ 365. Assumes the rate stays the same.`
               : 'Principal and interest over the repayment months left. Assumes the rate stays the same.'}</div>
-            {billFollows && amt > 0 && (
-              <label className="chkrow" style={{ marginTop: 6 }}><input type="checkbox" checked={setBill} onChange={e => setSetBill(e.target.checked)} /> Set the “{hb!.name}” bill to {fmt(payAfter.amount)}</label>
-            )}
           </div>
         )}
         {tooMuch && <p className="hwarn">Only {fmt(avail)} is available on the HELOC.</p>}
