@@ -3,6 +3,7 @@ import { acctStats, billsFor, cents, fmt, leftAfterMove, monthLabel, monthTotals
 import { dispatch, getState, toast, useDerived, useStore } from '../store';
 import { ask, Field, Modal, money2, usePhone, useTouch } from '../ui';
 import { coverWithTransfer, openDeposit, TransfersPanel } from './Transfers';
+import { useNextCardBills } from './Budget';
 
 const run = (f: () => void) => { try { f(); } catch (e) { toast((e as Error).message, true); } };
 
@@ -31,6 +32,7 @@ export function BillsTab() {
   }), []);
   const shown = useMemo(() => withLive(month, live), [month, live]);
   const t = shown === month ? d.totals : monthTotals(shown);
+  const next = useNextCardBills();
   return (
     <LiveCtx.Provider value={setField}>
       <section className="summary">
@@ -41,7 +43,7 @@ export function BillsTab() {
         <div className="stat"><div className="k">Paid</div><div className="v num">{fmt(t.paid)}</div></div>
         <div className="stat"><div className="k">Still due</div><div className="v num">{fmt(t.due)}</div></div>
         <div className="stat"><div className="k">Unassigned</div><div className={`v num ${t.unassignedCount ? 'neg' : ''}`}>{t.unassignedCount ? fmt(t.unassigned) : '—'}</div></div>
-        <div className="stat"><div className="k">Card bills next month</div><div className="v num">{fmt(d.budget.projected)}</div><div className="sub">from the card budget</div></div>
+        <div className="stat"><div className="k">Card bills next month</div><div className="v num" data-testid="bills-card-next">{fmt(next.total)}</div><div className="sub">so far + budget for the rest</div></div>
       </section>
       <p className="hint">Put each bill on the account it’s paid from{useTouch() ? ' (tap Move to…)' : ' by dragging it'}. Enter each account’s starting balance and the deposits still expected this month; every bill and transfer on an account counts against its ending balance. Cash on hand is the starting balance plus the month’s deposits, less the bills you’ve marked paid. Ticking a bill paid is just a marker, except for the car, mortgage and HELOC bills, where it applies the payment to that loan.</p>
       <TransfersPanel month={month} />

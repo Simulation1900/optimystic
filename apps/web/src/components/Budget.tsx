@@ -1,10 +1,18 @@
-import { Fragment, useRef, useState, type FormEvent } from 'react';
-import { addMonths, cents, fmt, guessCat, rememberedCat, monthBounds, monthLabel, monthPace, r2, shortDate, uid, type CardExpense, type Month, type PendingCharge } from '@optimystic/core';
+import { Fragment, useMemo, useRef, useState, type FormEvent } from 'react';
+import { addMonths, cents, fmt, guessCat, rememberedCat, monthBounds, monthLabel, monthPace, nextCardBills, r2, shortDate, uid, withPending, type CardExpense, type Month, type PendingCharge } from '@optimystic/core';
 import { api } from '../api';
 import { dispatch, flush, getState, openMonth, toast, useDerived, useStore } from '../store';
 import { ask, Field, Modal, money2, usePhone } from '../ui';
 
 const run = (f: () => void) => { try { f(); } catch (e) { toast((e as Error).message, true); } };
+
+const NO_PENDING: PendingCharge[] = [];
+/** Next month's card bills, with the budget as the reference for what's still to come (pending charges counted). */
+export function useNextCardBills() {
+  const month = useStore(s => s.month)!, key = useStore(s => s.key), today = useStore(s => s.today);
+  const pending = useStore(s => (s.server?.key === key ? s.server.pending : undefined)) || NO_PENDING;
+  return useMemo(() => nextCardBills(pending.length ? withPending(month, pending, key) : month, key, today), [month, key, today, pending]);
+}
 
 export function BudgetTab() {
   const month = useStore(s => s.month)!, key = useStore(s => s.key), today = useStore(s => s.today);
@@ -15,6 +23,7 @@ export function BudgetTab() {
   const pending = useStore(s => (s.server?.key === key ? s.server.pending : undefined)) || [];
   const statements = useStore(s => (s.server?.key === key ? s.server.statements : undefined)) || [];
   const pendingTotal = r2(pending.reduce((t, p) => t + p.amount, 0));
+  const next = useNextCardBills();
   const pend = usePendingSums(key);
   const leftAfterPending = r2(st.left - pendingTotal);
   return (
@@ -29,7 +38,7 @@ export function BudgetTab() {
         <div className="stat"><div className="k">Budget</div><div className="v num">{fmt(st.limit)}</div><div className="sub">{b.cats.length} categories</div></div>
         <div className="stat"><div className="k">Left to spend</div><div className={`v num ${leftAfterPending < 0 ? 'neg' : ''}`} data-testid="left-to-spend">{fmt(leftAfterPending)}</div>
           <div className="sub">{pendingTotal ? `after ${fmt(pendingTotal)} pending · ` : ''}{pace > 0 && pace < 1 ? Math.round(pace * 100) + '% of the month gone' : pace >= 1 ? 'month is over' : 'month hasn’t started'}</div></div>
-        <div className="stat"><div className="k">Card bills next month</div><div className="v num">{fmt(st.projected)}</div><div className="sub">spent + rest of each budget</div></div>
+        <div className="stat"><div className="k">Card bills next month</div><div className="v num" data-testid="card-bills-next">{fmt(next.total)}</div><div className="sub">so far + budget for the rest</div></div>
         <div className="stat"><div className="k">Vs. before the budget</div><div className={`v num ${saving >= 0 ? 'pos' : 'neg'}`}>{saving >= 0 ? '' : '−'}{fmt(Math.abs(saving))}</div>
           <div className="sub">a month, vs. <Field inputMode="decimal" aria-label="Typical monthly card spending before the budget" value={b.baseline} format={v => (Number(v) || 0).toFixed(0)}
             style={{ width: 62, border: 'none', borderBottom: '1px dashed var(--faint)', background: 'transparent', font: 'inherit', color: 'inherit' }}
@@ -65,6 +74,7 @@ export function BudgetTab() {
                     ? <div className="hnote">{`Paying ${fmt(s.entered)} by the due date keeps this card at zero interest. The charges here come to ${fmt(s.soFar)}; clear the box to go back to them.`}</div>
                     : s.closed && <div className="hnote">The bank’s statement can differ from the charges here (posting dates, fees, interest). Enter its balance to pay exactly that.</div>}
                   <div className="hnote">{s.billName ? `This month’s “${s.billName}”${s.dueDate ? `, due ${shortDate(s.dueDate)}` : ''}. ${s.closed ? 'Final.' : `Final once it closes ${shortDate(s.end)}.`}` : 'Not linked to a bill'}</div>
+                  {(() => { const n = next.cards.find(x => x.cardId === c.id); return n?.start ? <div className="kv" data-testid={`next-statement-${c.id}`}><span>Next statement {shortDate(n.start)} – {shortDate(n.end!)}</span><b className="num">≈ {fmt(n.amount)}</b></div> : null; })()}
                   {s.incomplete && <div className="hwarn">Part of this statement is from {monthLabel(addMonths(mkeyOf(s.start), 0))}, which isn’t in the planner, so the total may be short.</div>}
                 </div>;
               })()}
@@ -251,9 +261,9 @@ function Cards({ month }: { month: Month }) {
               <option value="">(no bill)</option>
               {billNames.concat(c.billName && !billNames.includes(c.billName) ? [c.billName] : []).map(n => <option key={n} value={n}>{n}</option>)}
             </select></td>
-            <td className="r"><Field className="r day" inputMode="numeric" aria-label={`${c.name} statement closing day`} placeholder="—" value={c.closeDay ?? ''}
+            <td className="r"><Field className="r day" inputMode="numeric" commitAfterMs={1200} aria-label={`${c.name} statement closing day`} placeholder="—" value={c.closeDay ?? ''}
               onCommit={v => run(() => dispatch({ type: 'card.update', id: c.id, version: c.version, patch: { closeDay: v || null } }))} /></td>
-            <td className="r"><Field className="r day" inputMode="numeric" aria-label={`${c.name} payment due day`} placeholder="—" value={c.dueDay ?? ''}
+            <td className="r"><Field className="r day" inputMode="numeric" commitAfterMs={1200} aria-label={`${c.name} payment due day`} placeholder="—" value={c.dueDay ?? ''}
               onCommit={v => run(() => dispatch({ type: 'card.update', id: c.id, version: c.version, patch: { dueDay: v || null } }))} /></td>
             <td><button className="x" title="Remove card" aria-label={`Remove ${c.name}`} onClick={async () => {
               if (b.cards.length <= 1) return toast('Keep at least one card.', true);

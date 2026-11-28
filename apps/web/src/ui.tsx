@@ -8,15 +8,32 @@ export const Money = ({ v, color, className = '' }: { v: number; color?: boolean
 /**
  * A text field that edits a value and commits it on blur or Enter (not on every keystroke, so a phone
  * doesn't send a request per digit). `format` is what's shown when not focused.
+ *
+ * iPhone's number pad has no Return key, and tapping a blank spot or another tab doesn't always blur the field,
+ * so an edit could be lost (a card's closing day never saved). So it also commits when the field goes away
+ * (another tab), when the app is hidden, and, with `commitAfterMs`, once typing pauses that long.
  */
-export function Field({ value, onCommit, format = v => String(v ?? ''), onLive, ...rest }:
-  { value: unknown; onCommit: (text: string) => void; format?: (v: unknown) => string; onLive?: (text: string | null) => void } // onLive(null): editing ended
+export function Field({ value, onCommit, format = v => String(v ?? ''), onLive, commitAfterMs, ...rest }:
+  { value: unknown; onCommit: (text: string) => void; format?: (v: unknown) => string; onLive?: (text: string | null) => void; commitAfterMs?: number } // onLive(null): editing ended
   & Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'>) {
   const [text, setText] = useState(format(value));
   const [focused, setFocused] = useState(false);
   const last = useRef(format(value));
+  const latest = useRef({ text, onCommit });
+  latest.current = { text, onCommit };
   useEffect(() => { if (!focused) { setText(format(value)); last.current = format(value); } }, [value, focused]); // eslint-disable-line react-hooks/exhaustive-deps
-  const commit = () => { if (text !== last.current) { last.current = text; onCommit(text); } };
+  const commit = () => { const t = latest.current.text; if (t !== last.current) { last.current = t; latest.current.onCommit(t); } };
+  // Leaving the tab (unmount) or the app (hidden) with an edit typed in: keep it.
+  useEffect(() => {
+    const onHide = () => { if (document.visibilityState === 'hidden') commit(); };
+    document.addEventListener('visibilitychange', onHide);
+    return () => { document.removeEventListener('visibilitychange', onHide); commit(); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!commitAfterMs || !focused || text === last.current) return;
+    const t = setTimeout(commit, commitAfterMs);
+    return () => clearTimeout(t);
+  }, [text, focused, commitAfterMs]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <input
       {...rest}

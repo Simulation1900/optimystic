@@ -78,3 +78,46 @@ export function applyStatementBills(months: Record<string, Month>, key: string, 
   }
   return changed;
 }
+
+export interface NextCardBill {
+  cardId: string; name: string; billName: string; color: string;
+  /** Next month's bill: the statement closing next month for a card with a closing day, else this calendar month's. */
+  amount: number;
+  /** Charges already on it. */
+  soFar: number;
+  /** The card's monthly budget (its categories' limits): the reference for what's still to come. */
+  budget: number;
+  /** For a statement card, the cycle: start and end. */
+  start?: string; end?: string;
+}
+
+/**
+ * Next month's card bills, with each card's budget as the reference for spending still to come (not this month's
+ * overspending, which a card with a closing day has mostly already billed on this month's statement).
+ * - With a closing day: the statement that closes next month = charges already in its cycle (by posting date when
+ *   known) + the card's budget for the days of the cycle still to come.
+ * - Without one: this calendar month's charges + what's left in the card's categories (the bill is the month's spend).
+ * `m` is month `key` (pass it with pending charges added to count those); `today` is 'YYYY-MM-DD'.
+ */
+export function nextCardBills(m: Month, key: string, today: string): { cards: NextCardBill[]; total: number } {
+  const b = m.budget;
+  const cards = b.cards.map(c => {
+    const mine = b.cats.filter(k => k.cardId === c.id);
+    const budget = r2(mine.reduce((t, k) => t + (Number(k.limit) || 0), 0));
+    const base = { cardId: c.id, name: c.name, billName: c.billName, color: c.color, budget };
+    if (c.closeDay) {
+      const { start, end } = cycleClosingIn(addMonths(key, 1), c.closeDay);
+      const soFar = r2(b.expenses.filter(e => { const d = e.posted || e.date; return e.cardId === c.id && d >= start && d <= end; })
+        .reduce((t, e) => t + Math.round(e.amount * 100), 0) / 100);
+      const total = days(start, end), left = today < start ? total : today > end ? 0 : days(today, end) - 1;
+      return { ...base, start, end, soFar, amount: r2(soFar + budget * Math.max(0, left) / total) };
+    }
+    const spent = r2(b.expenses.filter(e => e.cardId === c.id).reduce((t, e) => t + Math.round(e.amount * 100), 0) / 100);
+    const rest = mine.reduce((t, k) => {
+      const used = b.expenses.filter(e => e.catId === k.id).reduce((s, e) => s + e.amount, 0);
+      return t + Math.max(0, (Number(k.limit) || 0) - used);
+    }, 0);
+    return { ...base, soFar: spent, amount: r2(spent + rest) };
+  });
+  return { cards, total: r2(cards.reduce((t, c) => t + Math.round(c.amount * 100), 0) / 100) };
+}
