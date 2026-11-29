@@ -173,7 +173,7 @@ describe('statements by posting date, and the bank’s statement balance', () =>
 
 describe('next month’s card bills, with the budget as the reference', () => {
   const K = '2026-11';
-  it('a statement card: what’s already on next month’s statement + its budget for the rest of that cycle', () => {
+  it('a statement card: its budget, or what’s already on next month’s statement once that is more', () => {
     const st = twoMonths(), m = st.months[K];
     applyOp(m, K, { type: 'card.update', id: 'card-chase', patch: { closeDay: 22 } });
     m.budget.expenses = m.budget.expenses.filter(e => e.cardId !== 'card-chase');
@@ -183,8 +183,10 @@ describe('next month’s card bills, with the budget as the reference', () => {
     applyOp(m, K, { type: 'expense.add', id: 'after', date: '2026-11-25', desc: 'AFTER CLOSE', amount: 100, catId: cat, cardId: 'card-chase' });
     const budget = m.budget.cats.filter(k => k.cardId === 'card-chase').reduce((t, k) => t + k.limit, 0);
     const n = nextCardBills(m, K, '2026-11-28').cards.find(c => c.cardId === 'card-chase')!;
-    // cycle Nov 23 – Dec 22 is 30 days; Nov 29 – Dec 22 (24 days) still to come
-    expect(n).toMatchObject({ start: '2026-11-23', end: '2026-12-22', soFar: 100, budget, amount: Math.round((100 + budget * 24 / 30) * 100) / 100 });
+    expect(n).toMatchObject({ start: '2026-11-23', end: '2026-12-22', soFar: 100, budget, amount: budget });
+    // charges after the close past the budget: the bill is those charges
+    applyOp(m, K, { type: 'expense.add', id: 'big2', date: '2026-11-26', desc: 'BIG AFTER', amount: budget, catId: cat, cardId: 'card-chase' });
+    expect(nextCardBills(m, K, '2026-11-28').cards.find(c => c.cardId === 'card-chase')!.amount).toBe(Math.round((budget + 100) * 100) / 100);
   });
 
   it('a card without a closing day: the calendar month’s spending + what’s left in its categories', () => {

@@ -38,7 +38,7 @@ export function BudgetTab() {
         <div className="stat"><div className="k">Budget</div><div className="v num">{fmt(st.limit)}</div><div className="sub">{b.cats.length} categories</div></div>
         <div className="stat"><div className="k">Left to spend</div><div className={`v num ${leftAfterPending < 0 ? 'neg' : ''}`} data-testid="left-to-spend">{fmt(leftAfterPending)}</div>
           <div className="sub">{pendingTotal ? `after ${fmt(pendingTotal)} pending · ` : ''}{pace > 0 && pace < 1 ? Math.round(pace * 100) + '% of the month gone' : pace >= 1 ? 'month is over' : 'month hasn’t started'}</div></div>
-        <div className="stat"><div className="k">Card bills next month</div><div className="v num" data-testid="card-bills-next">{fmt(next.total)}</div><div className="sub">so far + budget for the rest</div></div>
+        <div className="stat"><div className="k">Card bills next month</div><div className="v num" data-testid="card-bills-next">{fmt(next.total)}</div><div className="sub">each card’s budget, or its charges once over</div></div>
         <div className="stat"><div className="k">Vs. before the budget</div><div className={`v num ${saving >= 0 ? 'pos' : 'neg'}`}>{saving >= 0 ? '' : '−'}{fmt(Math.abs(saving))}</div>
           <div className="sub">a month, vs. <Field inputMode="decimal" aria-label="Typical monthly card spending before the budget" value={b.baseline} format={v => (Number(v) || 0).toFixed(0)}
             style={{ width: 62, border: 'none', borderBottom: '1px dashed var(--faint)', background: 'transparent', font: 'inherit', color: 'inherit' }}

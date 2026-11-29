@@ -94,8 +94,8 @@ export interface NextCardBill {
 /**
  * Next month's card bills, with each card's budget as the reference for spending still to come (not this month's
  * overspending, which a card with a closing day has mostly already billed on this month's statement).
- * - With a closing day: the statement that closes next month = charges already in its cycle (by posting date when
- *   known) + the card's budget for the days of the cycle still to come.
+ * - With a closing day: the statement that closes next month = the card's monthly budget, or the charges already in
+ *   its cycle (by posting date when known) once they're more than that.
  * - Without one: this calendar month's charges + what's left in the card's categories (the bill is the month's spend).
  * `m` is month `key` (pass it with pending charges added to count those); `today` is 'YYYY-MM-DD'.
  */
@@ -109,8 +109,7 @@ export function nextCardBills(m: Month, key: string, today: string): { cards: Ne
       const { start, end } = cycleClosingIn(addMonths(key, 1), c.closeDay);
       const soFar = r2(b.expenses.filter(e => { const d = e.posted || e.date; return e.cardId === c.id && d >= start && d <= end; })
         .reduce((t, e) => t + Math.round(e.amount * 100), 0) / 100);
-      const total = days(start, end), left = today < start ? total : today > end ? 0 : days(today, end) - 1;
-      return { ...base, start, end, soFar, amount: r2(soFar + budget * Math.max(0, left) / total) };
+      return { ...base, start, end, soFar, amount: r2(Math.max(soFar, budget)) };
     }
     const spent = r2(b.expenses.filter(e => e.cardId === c.id).reduce((t, e) => t + Math.round(e.amount * 100), 0) / 100);
     const rest = mine.reduce((t, k) => {

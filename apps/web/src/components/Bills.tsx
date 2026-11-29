@@ -43,7 +43,7 @@ export function BillsTab() {
         <div className="stat"><div className="k">Paid</div><div className="v num">{fmt(t.paid)}</div></div>
         <div className="stat"><div className="k">Still due</div><div className="v num">{fmt(t.due)}</div></div>
         <div className="stat"><div className="k">Unassigned</div><div className={`v num ${t.unassignedCount ? 'neg' : ''}`}>{t.unassignedCount ? fmt(t.unassigned) : '—'}</div></div>
-        <div className="stat"><div className="k">Card bills next month</div><div className="v num" data-testid="bills-card-next">{fmt(next.total)}</div><div className="sub">so far + budget for the rest</div></div>
+        <div className="stat"><div className="k">Card bills next month</div><div className="v num" data-testid="bills-card-next">{fmt(next.total)}</div><div className="sub">each card’s budget, or its charges once over</div></div>
       </section>
       <p className="hint">Put each bill on the account it’s paid from{useTouch() ? ' (tap Move to…)' : ' by dragging it'}. Enter each account’s starting balance and the deposits still expected this month; every bill and transfer on an account counts against its ending balance. Cash on hand is the starting balance plus the month’s deposits, less the bills you’ve marked paid. Ticking a bill paid is just a marker, except for the car, mortgage and HELOC bills, where it applies the payment to that loan.</p>
       <TransfersPanel month={month} />
