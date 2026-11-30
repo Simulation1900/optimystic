@@ -117,7 +117,7 @@ async function addGoal(db: Db, userId: number, input: unknown): Promise<GoalAdde
 }
 
 const describeChange = (ch: LimitChange | GoalAdded) => ch.kind === 'goal' ? `Added the goal “${ch.title}”.`
-  : `${ch.planned ? 'Planned' : 'Changed'} ${ch.name} for ${monthLabel(ch.month)}: ${ch.from} → ${ch.to}.`;
+  : `${ch.planned ? 'Planned' : 'Changed'} ${ch.name} for ${monthLabel(ch.month)}: $${ch.from} → $${ch.to}.`;
 
 export function registerChat(app: FastifyInstance, db: Db, cfg: Config, h: { makeBrief: (n: number, q: string) => Promise<(Record<string, unknown> & { instructions: string }) | null> }) {
   const hits = new Map<number, number[]>();
