@@ -107,7 +107,7 @@ function GoalForm({ initial, month, onCancel, onSave }: { initial: Partial<Sugge
       </>}
       {kind !== 'custom' && <>
         <label htmlFor="g-target">{def.lowerIsBetter ? `Get ${def.unit} down to ($)` : `Get ${def.unit} up to ($)`}</label>
-        <input id="g-target" inputMode="decimal" value={target} onChange={e => setTarget(e.target.value)} placeholder="0" required={kind === 'savings'} />
+        <input id="g-target" inputMode="decimal" value={target} onChange={e => setTarget(e.target.value)} placeholder="0" required={kind === 'savings' || kind === 'card_spending'} />
       </>}
       <label htmlFor="g-due">By (optional)</label>
       <input id="g-due" type="month" value={due} onChange={e => setDue(e.target.value)} />

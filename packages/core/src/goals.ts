@@ -5,7 +5,7 @@ import { monthTotals, shortfalls } from './accounts.js';
 import { budgetStats } from './budget.js';
 import { r2, sumOf } from './money.js';
 
-export type GoalKind = 'loan_payoff' | 'heloc_balance' | 'heloc_draws' | 'card_overage' | 'shortfall' | 'savings' | 'custom';
+export type GoalKind = 'loan_payoff' | 'heloc_balance' | 'heloc_draws' | 'card_overage' | 'card_spending' | 'shortfall' | 'savings' | 'custom';
 export type GoalStatus = 'active' | 'done' | 'dropped';
 
 export interface Goal {
@@ -29,6 +29,7 @@ export const GOAL_KINDS: Record<GoalKind, { label: string; lowerIsBetter: boolea
   heloc_balance: { label: 'Pay down the HELOC', lowerIsBetter: true, defaultTarget: 0, unit: 'HELOC balance' },
   heloc_draws: { label: 'Cut HELOC draws', lowerIsBetter: true, defaultTarget: 0, unit: 'drawn this month' },
   card_overage: { label: 'Cut card budget overage', lowerIsBetter: true, defaultTarget: 0, unit: 'over category limits' },
+  card_spending: { label: 'Keep card spending under', lowerIsBetter: true, defaultTarget: null, unit: 'card spending in a month' },
   shortfall: { label: 'Close the monthly shortfall', lowerIsBetter: true, defaultTarget: 0, unit: 'short after bills' },
   savings: { label: 'Grow savings', lowerIsBetter: false, needsRef: 'account', defaultTarget: null, unit: 'account balance' },
   custom: { label: 'Something else', lowerIsBetter: true, defaultTarget: null, unit: '' }
@@ -50,6 +51,7 @@ export function goalValue(g: Pick<Goal, 'kind' | 'ref'>, m: Month): number | nul
       const b = budgetStats(m);
       return sumOf(m.budget.cats.map(c => Math.max(0, (b.byCat[c.id] || 0) - (Number(c.limit) || 0))));
     }
+    case 'card_spending': return budgetStats(m).spent;
     case 'shortfall': return m.cardOnly ? null : r2(Math.max(0, -monthTotals(m).left));
     case 'savings': {
       if (m.cardOnly) return null;

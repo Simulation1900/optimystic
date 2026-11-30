@@ -29,7 +29,8 @@ export async function goalsWithProgress(c: Q, months?: Array<[string, Month]>) {
   return (await loadGoals(c)).map(g => ({ ...g, progress: goalProgress(g, ms) }));
 }
 
-class Bad extends Error {}
+export class GoalError extends Error {}
+const Bad = GoalError;
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const money = (v: unknown): number | null => {
   if (v === null || v === undefined || v === '') return null;
@@ -43,6 +44,24 @@ const month = (v: unknown, what: string): string | null => {
   return v;
 };
 
+/** Add a goal (the Advice tab's form and the chat both use this). Throws GoalError on bad input. */
+export async function createGoal(c: Q, userId: number | null, b: Record<string, unknown>): Promise<Goal> {
+  const kind = b.kind as GoalKind;
+  if (!(kind in GOAL_KINDS)) throw new Bad('Pick a kind of goal.');
+  const def = GOAL_KINDS[kind];
+  const ref = str(b.ref, 120) || null;
+  if (def.needsRef && !ref) throw new Bad(def.needsRef === 'loan' ? 'Pick the loan.' : 'Pick the account.');
+  const start = month(b.startMonth, 'The start month') ?? (await listMonths(c)).slice(-1)[0];
+  if (!start) throw new Bad('Make a month first.');
+  const title = str(b.title, 200) || (ref ? `${def.label}: ${ref}` : def.label);
+  const target = b.target === undefined ? def.defaultTarget : money(b.target);
+  if (kind === 'savings' && target === null) throw new Bad('Set the balance to reach.');
+  if (kind === 'card_spending' && target === null) throw new Bad('Set the monthly amount to stay under.');
+  const r = await c.query(`INSERT INTO goals (kind, title, target, ref, due_month, start_month, notes, created_by)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`, [kind, title, target, ref, month(b.dueMonth, 'The by month'), start, str(b.notes, 2000), userId]);
+  return row(r.rows[0]);
+}
+
 export function registerGoals(app: FastifyInstance, db: Db) {
   app.get('/api/goals', async (req, reply) => {
     if (!requireUser(req, reply)) return;
@@ -51,26 +70,15 @@ export function registerGoals(app: FastifyInstance, db: Db) {
 
   app.post('/api/goals', async (req, reply) => {
     const user = requireUser(req, reply); if (!user) return;
-    const b = (req.body ?? {}) as Record<string, unknown>;
     try {
-      const kind = b.kind as GoalKind;
-      if (!(kind in GOAL_KINDS)) throw new Bad('Pick a kind of goal.');
-      const def = GOAL_KINDS[kind];
-      const ref = str(b.ref, 120) || null;
-      if (def.needsRef && !ref) throw new Bad(def.needsRef === 'loan' ? 'Pick the loan.' : 'Pick the account.');
-      const start = month(b.startMonth, 'The start month') ?? (await listMonths(db)).slice(-1)[0];
-      if (!start) throw new Bad('Make a month first.');
-      const title = str(b.title, 200) || (ref ? `${def.label}: ${ref}` : def.label);
-      const target = b.target === undefined ? def.defaultTarget : money(b.target);
-      if (kind === 'savings' && target === null) throw new Bad('Set the balance to reach.');
-      const r = await db.query(`INSERT INTO goals (kind, title, target, ref, due_month, start_month, notes, created_by)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`, [kind, title, target, ref, month(b.dueMonth, 'The by month'), start, str(b.notes, 2000), user.id]);
-      return reply.code(201).send({ goal: row(r.rows[0]), goals: await goalsWithProgress(db) });
+      const goal = await createGoal(db, user.id, (req.body ?? {}) as Record<string, unknown>);
+      return reply.code(201).send({ goal, goals: await goalsWithProgress(db) });
     } catch (e) {
       if (e instanceof Bad) return reply.code(400).send({ error: e.message });
       throw e;
     }
   });
+
 
   app.patch('/api/goals/:id', async (req, reply) => {
     if (!requireUser(req, reply)) return;

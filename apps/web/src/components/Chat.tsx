@@ -3,7 +3,8 @@ import { fmt, monthLabel } from '@optimystic/core';
 import { api } from '../api';
 import { dispatch, getState, openMonth, toast, useStore } from '../store';
 
-type Change = { month: string; categoryId: string; name: string; from: number; to: number; undone?: boolean };
+type Change = ({ kind?: 'limit'; month: string; categoryId: string; name: string; from: number; to: number; planned?: boolean }
+  | { kind: 'goal'; goalId: number; title: string; month: string }) & { undone?: boolean };
 type Msg = { role: 'user' | 'assistant' | 'error'; content: string; changes?: Change[] };
 
 const STARTERS = ['Where did most of this month’s card money go?', 'How much will this month’s shortfall add to the HELOC?', 'Raise Dining out to $175', 'Am I on track with my goals?'];
@@ -59,7 +60,7 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
           else if (e.type === 'change') {
             const ch = e as unknown as Change;
             patchLast(m => ({ ...m, changes: [...(m.changes ?? []), ch] }));
-            if (ch.month === getState().key) void openMonth(ch.month);
+            if (ch.month === getState().key || (ch.kind !== 'goal' && ch.planned)) void openMonth(getState().key);
           } else if (e.type === 'error') setMsgs(xs => [...xs.filter((x, i) => !(i === xs.length - 1 && x.role === 'assistant' && !x.content && !x.changes)), { role: 'error', content: String(e.message) }]);
         }
       }
@@ -74,12 +75,21 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
   async function undo(mi: number, ci: number) {
     const ch = msgs[mi].changes![ci];
     try {
-      if (getState().key !== ch.month) await openMonth(ch.month);
-      const cat = getState().month?.budget.cats.find(c => c.id === ch.categoryId);
-      if (!cat) throw new Error('That category is gone.');
-      dispatch({ type: 'cat.update', id: cat.id, version: cat.version, patch: { limit: ch.from } });
+      if (ch.kind === 'goal') {
+        await api('DELETE', `/api/goals/${ch.goalId}`);
+        toast(`Removed the goal “${ch.title}”.`);
+      } else if (ch.planned) {
+        await api('PUT', '/api/planned', { month: ch.month, catId: ch.categoryId, limit: null });
+        await openMonth(getState().key);
+        toast(`${ch.name} is no longer planned for ${monthLabel(ch.month)}.`);
+      } else {
+        if (getState().key !== ch.month) await openMonth(ch.month);
+        const cat = getState().month?.budget.cats.find(c => c.id === ch.categoryId);
+        if (!cat) throw new Error('That category is gone.');
+        dispatch({ type: 'cat.update', id: cat.id, version: cat.version, patch: { limit: ch.from } });
+        toast(`${ch.name} is back to ${fmt(ch.from)}.`);
+      }
       setMsgs(xs => xs.map((m, i) => (i !== mi ? m : { ...m, changes: m.changes!.map((c, j) => (j === ci ? { ...c, undone: true } : c)) })));
-      toast(`${ch.name} is back to ${fmt(ch.from)}.`);
     } catch (e) { toast((e as Error).message, true); }
   }
 
@@ -102,7 +112,7 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
         {available === false && <div className="cm error">Chat is off: no Claude API key is set on the server.</div>}
         {available && !msgs.length && (
           <div className="cm assistant">
-            Ask anything about your bills, cards, loans, HELOC or goals. I can also change a card budget limit if you ask.
+            Ask anything about your bills, cards, loans, HELOC or goals. I can also change card budget limits (this month or planned for a later one) and add goals if you ask.
             <div className="starters">{STARTERS.map(s => <button key={s} className="mini" onClick={() => send(s)}>{s}</button>)}</div>
           </div>
         )}
@@ -111,7 +121,9 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
             {m.content || (busy && i === msgs.length - 1 ? <span className="dots" aria-label="Thinking"><i /><i /><i /></span> : '')}
             {m.changes?.map((c, j) => (
               <div key={j} className="change">
-                <span>{c.name} in {monthLabel(c.month)}: {fmt(c.from)} → <b>{fmt(c.to)}</b></span>
+                {c.kind === 'goal'
+                  ? <span>Goal added: <b>{c.title}</b></span>
+                  : <span>{c.name} {c.planned ? 'planned for' : 'in'} {monthLabel(c.month)}: {fmt(c.from)} → <b>{fmt(c.to)}</b></span>}
                 {c.undone ? <span className="hnote">Undone</span> : <button className="mini" onClick={() => undo(i, j)}>Undo</button>}
               </div>
             ))}

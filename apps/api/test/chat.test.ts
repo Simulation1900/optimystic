@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { addMonths } from '@optimystic/core';
 import { setAiClientForTests } from '../src/aiadvice.js';
 import { fixture, owner, start, stop, type Ctx } from './setup.js';
 
@@ -47,7 +48,7 @@ describe('Ask (chat)', () => {
       const first = seen[0] as { system: Array<{ cache_control?: unknown; text: string }>; tools: Array<{ name: string }>; messages: Array<{ content: string }> };
       expect(first.system[1].cache_control).toEqual({ type: 'ephemeral' });
       expect(first.system[1].text).toContain('card_budget');
-      expect(first.tools.map(t => t.name)).toEqual(['set_category_limit']);
+      expect(first.tools.map(t => t.name)).toEqual(['set_category_limit', 'add_goal']);
       expect(first.messages.at(-1)!.content).toContain(`(Viewing ${key}.)`);
       const hist = (await c.get('/api/chat')).json().messages;
       expect(hist.map((m: { role: string }) => m.role)).toEqual(['user', 'assistant']);
@@ -65,6 +66,61 @@ describe('Ask (chat)', () => {
       expect((await c.del('/api/chat')).statusCode).toBe(200);
       expect((await c.get('/api/chat')).json().messages).toEqual([]);
       expect((await c.post('/api/chat', { message: ' ' })).statusCode).toBe(400);
+    } finally {
+      setAiClientForTests(null);
+      await stop(ctx);
+    }
+  });
+
+  it('plans limits for a month not started yet, adds a goal, and the new month takes the plan', async () => {
+    const ctx: Ctx = await start({ ANTHROPIC_API_KEY: 'sk-test' });
+    try {
+      const c = await owner(ctx);
+      await c.post('/api/import', JSON.parse(fixture('sample-backup.json')));
+      const key = (await c.get('/api/months')).json().months.slice(-1)[0];
+      const cats = (await c.get(`/api/months/${key}`)).json().month.budget.cats;
+      const next = addMonths(key, 1), later = addMonths(key, 2);
+      const seen: Array<Record<string, unknown>> = [];
+      setAiClientForTests(fakeClaude([
+        { text: 'Planning it.', tool: { name: 'set_category_limit', input: { category_id: cats[0].id, new_limit: 810, month: later } } },
+        { text: '', tool: { name: 'set_category_limit', input: { category_id: cats[1].id, new_limit: 0, month: later } } },
+        { text: '', tool: { name: 'add_goal', input: { kind: 'card_spending', title: 'Card budget: about $1,275', target: 1275, start_month: later, notes: 'Groceries 810' } } },
+        { text: '', tool: { name: 'set_category_limit', input: { category_id: cats[0].id, new_limit: 5, month: '2001-01' } } },
+        { text: 'Done.' }
+      ], seen));
+      const ev = events((await c.post('/api/chat', { message: 'Plan my budget', month: key })).body);
+      const changes = ev.filter(e => e.type === 'change');
+      expect(changes).toHaveLength(3);
+      expect(changes[0]).toMatchObject({ kind: 'limit', month: later, categoryId: cats[0].id, from: cats[0].limit, to: 810, planned: true });
+      expect(changes[2]).toMatchObject({ kind: 'goal', title: 'Card budget: about $1,275', month: later });
+      // a month before the latest can't be planned: an error back to Claude
+      const last = (seen.at(-1) as { messages: Array<{ content: Array<{ is_error?: boolean }> | string }> }).messages.at(-1)!.content as Array<{ is_error?: boolean }>;
+      expect(last[0].is_error).toBe(true);
+
+      // the plan shows with the month and in the brief; the viewed month's limits didn't change
+      const pay = (await c.get(`/api/months/${key}`)).json();
+      expect(pay.planned).toEqual([
+        { month: later, catId: cats[0].id, name: cats[0].name, limit: 810 },
+        { month: later, catId: cats[1].id, name: cats[1].name, limit: 0 }
+      ]);
+      expect(pay.month.budget.cats[0].limit).toBe(cats[0].limit);
+      const goal = (await c.get('/api/goals')).json().goals.find((g: { kind: string }) => g.kind === 'card_spending');
+      expect(goal).toMatchObject({ target: 1275, startMonth: later, notes: 'Groceries 810' });
+
+      // starting the month in between keeps the plan; starting the planned month applies it and clears it
+      expect((await c.post('/api/months', { key: next, from: key })).statusCode).toBe(201);
+      expect((await c.get('/api/planned')).json().planned).toHaveLength(2);
+      const made = (await c.post('/api/months', { key: later, from: next })).json();
+      expect(made.month.budget.cats.find((k: { id: string }) => k.id === cats[0].id).limit).toBe(810);
+      expect(made.month.budget.cats.find((k: { id: string }) => k.id === cats[1].id).limit).toBe(0);
+      expect(made.month.budget.cats[2].limit).toBe(cats[2].limit);
+      expect((await c.get('/api/planned')).json().planned).toEqual([]);
+
+      // the API: plan, refuse a started month, remove
+      const far = addMonths(key, 4);
+      expect((await c.put('/api/planned', { month: far, catId: cats[0].id, limit: 99 })).json().planned).toHaveLength(1);
+      expect((await c.put('/api/planned', { month: key, catId: cats[0].id, limit: 99 })).statusCode).toBe(400);
+      expect((await c.put('/api/planned', { month: far, catId: cats[0].id, limit: null })).json().planned).toEqual([]);
     } finally {
       setAiClientForTests(null);
       await stop(ctx);

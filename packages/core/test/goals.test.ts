@@ -28,6 +28,9 @@ describe('household goals', () => {
     expect(goalValue({ kind: 'card_overage', ref: null }, ms[0][1])).toBeGreaterThanOrEqual(0);
     expect(goalValue({ kind: 'shortfall', ref: null }, ms[0][1])).toBe(0);  // the sample month has money left over
     expect(goalValue({ kind: 'custom', ref: null }, ms[0][1])).toBeNull();
+    // card spending: the month's total on the cards
+    const spent = ms[0][1].budget.expenses.reduce((t, e) => t + e.amount, 0);
+    expect(goalValue({ kind: 'card_spending', ref: null }, ms[0][1])).toBeCloseTo(spent, 2);
     expect(goalValue({ kind: 'heloc_balance', ref: null }, { ...ms[0][1], cardOnly: true })).toBeNull();
   });
 

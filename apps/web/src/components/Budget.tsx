@@ -25,6 +25,8 @@ export function BudgetTab() {
   const pendingTotal = r2(pending.reduce((t, p) => t + p.amount, 0));
   const next = useNextCardBills();
   const pend = usePendingSums(key);
+  const planned = useStore(s => (s.server?.key === key ? s.server.planned : undefined)) || [];
+  const plannedMonths = [...new Set(planned.map(p => p.month))];
   const leftAfterPending = r2(st.left - pendingTotal);
   return (
     <section id="budget">
@@ -44,6 +46,21 @@ export function BudgetTab() {
             style={{ width: 62, border: 'none', borderBottom: '1px dashed var(--faint)', background: 'transparent', font: 'inherit', color: 'inherit' }}
             onCommit={v => run(() => dispatch({ type: 'budget.update', version: month.meta?.version, patch: { baseline: v } }))} /> average</div></div>
       </div>
+      {plannedMonths.map(pm => {
+        const rows = planned.filter(p => p.month === pm);
+        const total = r2(rows.reduce((t, p) => t + p.limit, 0));
+        return (
+          <div key={pm} className="hcard planned" data-testid={`planned-${pm}`}>
+            <div className="kv"><span><b>Planned for {monthLabel(pm)}</b></span><b className="num">{fmt(total)}</b></div>
+            <div className="hnote">{rows.map(p => `${p.name} ${fmt(p.limit)}`).join(' · ')}</div>
+            <div className="hnote">These limits replace the copied ones when you start {monthLabel(pm)}; other categories keep theirs.{' '}
+              <button className="linkbtn" onClick={async () => {
+                if (!(await ask(`Clear the limits planned for ${monthLabel(pm)}?`, 'Clear'))) return;
+                try { await api('DELETE', `/api/planned/${pm}`); await openMonth(key); } catch (e) { toast((e as Error).message, true); }
+              }}>Clear</button></div>
+          </div>
+        );
+      })}
       <div className="bcards">
         {st.cards.map(c => {
           const cp = pend.byCard[c.id] || 0;

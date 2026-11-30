@@ -12,6 +12,7 @@ import { registerSync } from './sync.js';
 import { registerPush } from './push.js';
 import { registerAdvice } from './advice.js';
 import { registerGoals } from './goals.js';
+import { registerPlanned } from './planned.js';
 import { isAgentRequest, registerAgentKeys } from './agentkeys.js';
 
 export async function buildServer(cfg: Config, db: Db, opts: { logger?: boolean } = {}): Promise<FastifyInstance> {
@@ -64,6 +65,7 @@ export async function buildServer(cfg: Config, db: Db, opts: { logger?: boolean 
   registerPush(app, db, cfg);
   registerAdvice(app, db, cfg);
   registerGoals(app, db);
+  registerPlanned(app, db);
 
   app.setErrorHandler((err: Error & { statusCode?: number }, req, reply) => {
     const status = (err as { statusCode?: number }).statusCode || 500;

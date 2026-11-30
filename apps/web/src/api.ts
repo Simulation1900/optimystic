@@ -18,6 +18,8 @@ export interface MonthPayload {
   statements?: Statement[];
   /** Months that only track card spending (made for older card charges). */
   cardOnlyMonths?: string[];
+  /** Card budget limits planned for months after this one that aren't started yet. */
+  planned?: Array<{ month: string; catId: string; name: string; limit: number }>;
 }
 
 export class ApiError extends Error {

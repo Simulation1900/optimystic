@@ -4,6 +4,7 @@
 import type { FastifyInstance } from 'fastify';
 import { addMonths, budgetStats, GOAL_KINDS, withPending, helocCalc, isMonthKey, monthLabel, monthMetrics, monthTotals, shortfalls, todayISO, type Goal, type GoalKind, type GoalProgress, type Month } from '@optimystic/core';
 import { allMonths, goalsWithProgress, loadGoals } from './goals.js';
+import { loadPlanned } from './planned.js';
 import { registerAiAdvice } from './aiadvice.js';
 import { registerChat } from './chat.js';
 import type { Db } from './db.js';
@@ -291,10 +292,13 @@ export function registerAdvice(app: FastifyInstance, db: Db, cfg: Config) {
     const all = await monthsWithPending();
     if (!all.length) return null;
     const prev = await latestAdvice();
-    return buildBrief(all.slice(-n), { question, today: todayISO(cfg.tz), all, goals: await goalsWithProgress(db, all),
+    const planned = await loadPlanned(db);
+    const brief = buildBrief(all.slice(-n), { question, today: todayISO(cfg.tz), all, goals: await goalsWithProgress(db, all),
       previous: prev ? { date: new Date(prev.created_at).toISOString().slice(0, 10), summary: prev.body.summary,
         recommendations: (prev.body.recommendations || []).map((r: { title: string }) => r.title),
         goal_reviews: (prev.body.goal_reviews || []).map((r: { goal_id: number; status: string; next_step: string }) => ({ goal_id: r.goal_id, status: r.status, next_step: r.next_step })) } : null });
+    // Limits set ahead for months not started yet (they replace the copied limits when that month is started).
+    return planned.length ? { ...brief, planned_limits: planned.map(p => ({ month: p.month, category_id: p.catId, category: p.name, limit: p.limit })) } : brief;
   }
 
   /** Check advice against the latest month and save it. Throws on a file with nothing usable. */

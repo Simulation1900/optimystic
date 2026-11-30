@@ -8,6 +8,7 @@ import { tx, type Db, type Tx } from './db.js';
 import type { Config } from './config.js';
 import { requireUser, type User } from './auth.js';
 import { isStale } from './sync.js';
+import { applyPlanned, loadPlanned } from './planned.js';
 import { auditNote, cardOnlyKeys, categoryMemory, createMonth, ensureCardOnlyMonths, pendingCharges, deleteMonth, listMonths, loadMonth, lockMonths, saveMonth } from './repo.js';
 
 /** Just enough for the app's banner and the Card budget line. */
@@ -75,7 +76,8 @@ export async function monthPayload(c: Tx | Db, key: string, m?: Month) {
     sync: await syncSummary(c),
     pending: month ? await pendingCharges(c, key, month) : [],
     statements: month ? await statementsOf(c, key, month) : [],
-    cardOnlyMonths: await cardOnlyKeys(c)
+    cardOnlyMonths: await cardOnlyKeys(c),
+    planned: (await loadPlanned(c)).filter(p => p.month > key)
   };
 }
 
@@ -180,6 +182,7 @@ export function registerPlanner(app: FastifyInstance, db: Db, cfg: Config) {
           if (existing.length) throw new HttpError(400, 'Choose a month to copy from.');
           m = readBackup({ current: key, months: { [key]: {} } }).months[key];
         }
+        await applyPlanned(c, key, m);
         await createMonth(c, key, m, user.id, from || null);
         await refreshStatementBills(c, [key], user.id);
         return monthPayload(c, key);

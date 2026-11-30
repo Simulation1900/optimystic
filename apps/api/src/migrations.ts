@@ -419,5 +419,24 @@ ALTER TABLE budget_cards ADD COLUMN statement_balance numeric(12,2);
 -- When the bank posted a synced charge: statements go by posting date, like the bank's.
 ALTER TABLE card_expenses ADD COLUMN posted_date date;
 `
+  },
+  {
+    id: 18,
+    name: 'card spending goals and planned limits',
+    sql: `
+ALTER TABLE goals DROP CONSTRAINT IF EXISTS goals_kind_check;
+ALTER TABLE goals ADD CONSTRAINT goals_kind_check
+  CHECK (kind IN ('loan_payoff','heloc_balance','heloc_draws','card_overage','card_spending','shortfall','savings','custom'));
+-- Card budget limits set ahead for a month not in the planner yet; applied (and removed) when that month is started.
+CREATE TABLE planned_limits (
+  month_key     text NOT NULL CHECK (month_key ~ '^\\d{4}-(0[1-9]|1[0-2])
+),
+  cat_key       text NOT NULL,
+  monthly_limit numeric(12,2) NOT NULL CHECK (monthly_limit >= 0),
+  updated_by    integer REFERENCES users(id) ON DELETE SET NULL,
+  updated_at    timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (month_key, cat_key)
+);
+`
   }
 ];
